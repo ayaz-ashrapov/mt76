@@ -1,0 +1,61 @@
+--- ../antfix/src/mt76x0/phy.c	2026-12-31 17:45:13.177312902 +0100
++++ ../antfix/caltest/mt76x0/phy.c	2026-12-31 18:02:10.537254572 +0100
+@@ -1130,11 +1130,58 @@
+ 	mt76_rr(dev, MT_RX_STAT_1);
+ }
+ 
++/* TEST ONLY: one-shot calibration requests, consumed by the periodic worker */
++static int mt7630_cal_req;
++module_param(mt7630_cal_req, int, 0600);
++
++static void mt7630_run_cal(struct mt76x02_dev *dev)
++{
++	int req = xchg(&mt7630_cal_req, 0), ret = 0;
++	u32 tx_alc, ibi9;
++
++	if (!req || !is_mt7630(dev) || test_bit(MT76_SCANNING, &dev->mphy.state))
++		return;
++
++	switch (req) {
++	case 1:
++		ret = mt76x02_mcu_calibrate(dev, MCU_CAL_RXDCOC, 1);
++		break;
++	case 2:
++		ret = mt76x02_mcu_calibrate(dev, MCU_CAL_R, 0);
++		break;
++	case 3:
++		ret = mt76x02_mcu_calibrate(dev, MCU_CAL_VCO,
++					    dev->mphy.chandef.chan->hw_value);
++		break;
++	case 4:
++	case 5:
++		tx_alc = mt76_rr(dev, MT_TX_ALC_CFG_0);
++		mt76_wr(dev, MT_TX_ALC_CFG_0, 0);
++		usleep_range(500, 700);
++		ibi9 = mt76_rr(dev, MT_BBP(IBI, 9));
++		mt76_wr(dev, MT_BBP(IBI, 9), 0xffffff7e);
++		if (req == 5)
++			ret = mt76x02_mcu_calibrate(dev, MCU_CAL_FULL, 0x600);
++		if (!ret)
++			ret = mt76x02_mcu_calibrate(dev, MCU_CAL_LC, 0);
++		usleep_range(15000, 20000);
++		mt76_wr(dev, MT_BBP(IBI, 9), ibi9);
++		mt76_wr(dev, MT_TX_ALC_CFG_0, tx_alc);
++		if (!ret)
++			ret = mt76x02_mcu_calibrate(dev, MCU_CAL_RXDCOC, 1);
++		break;
++	default:
++		return;
++	}
++	dev_info(dev->mt76.dev, "caltest req=%d ret=%d\n", req, ret);
++}
++
+ static void mt76x0_phy_calibration_work(struct work_struct *work)
+ {
+ 	struct mt76x02_dev *dev = container_of(work, struct mt76x02_dev,
+ 					       cal_work.work);
+ 
++	mt7630_run_cal(dev);
+ 	mt76x0_phy_update_channel_gain(dev);
+ 	if (mt76x0_tssi_enabled(dev))
+ 		mt76x0_phy_tssi_calibrate(dev);
