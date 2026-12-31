@@ -1,12 +1,81 @@
---- ../antfix/src/mt76x0/phy.c	2026-12-31 17:45:13.177312902 +0100
-+++ ../antfix/caltest/mt76x0/phy.c	2026-12-31 18:02:10.537254572 +0100
-@@ -1130,11 +1130,58 @@
+diff -ru -x '*.o' -x '*.ko' -x '*.cmd' -x '*.mod*' -x '.*' -x Module.symvers -x modules.order src/dma.c caltest/dma.c
+--- src/dma.c	2026-12-31 17:45:13.149844907 +0100
++++ caltest/dma.c	2026-12-31 18:12:02.209532432 +0100
+@@ -1118,7 +1118,7 @@
+ 
+ 	rcu_read_unlock();
+ 
+-	if (done < budget && napi_complete(napi))
++	if (done < budget && napi_complete_done(napi, done))
+ 		dev->drv->rx_poll_complete(dev, qid);
+ 
+ 	return done;
+diff -ru -x '*.o' -x '*.ko' -x '*.cmd' -x '*.mod*' -x '.*' -x Module.symvers -x modules.order src/mt76x0/init.c caltest/mt76x0/init.c
+--- src/mt76x0/init.c	2026-12-31 17:45:13.157953343 +0100
++++ caltest/mt76x0/init.c	2026-12-31 18:09:48.774402908 +0100
+@@ -6,6 +6,7 @@
+  * Copyright (C) 2018 Stanislaw Gruszka <stf_xl@wp.pl>
+  */
+ 
++#include <linux/module.h>
+ #include "mt76x0.h"
+ #include "eeprom.h"
+ #include "mcu.h"
+@@ -233,6 +234,10 @@
+ 	}
+ }
+ 
++/* TEST ONLY */
++static bool mt7630_ldpc;
++module_param(mt7630_ldpc, bool, 0400);
++
+ int mt76x0_register_device(struct mt76x02_dev *dev)
+ {
+ 	int ret;
+@@ -241,6 +246,10 @@
+ 	if (ret)
+ 		return ret;
+ 
++	if (mt7630_ldpc && is_mt7630(dev))
++		dev->mphy.sband_2g.sband.ht_cap.cap |=
++			IEEE80211_HT_CAP_LDPC_CODING;
++
+ 	mt76x02_config_mac_addr_list(dev);
+ 
+ 	ret = mt76_register_device(&dev->mt76, true, mt76x02_rates,
+diff -ru -x '*.o' -x '*.ko' -x '*.cmd' -x '*.mod*' -x '.*' -x Module.symvers -x modules.order src/mt76x0/phy.c caltest/mt76x0/phy.c
+--- src/mt76x0/phy.c	2026-12-31 17:45:13.177312902 +0100
++++ caltest/mt76x0/phy.c	2026-12-31 18:11:48.455057424 +0100
+@@ -1130,11 +1130,81 @@
  	mt76_rr(dev, MT_RX_STAT_1);
  }
  
 +/* TEST ONLY: one-shot calibration requests, consumed by the periodic worker */
 +static int mt7630_cal_req;
 +module_param(mt7630_cal_req, int, 0600);
++
++/* TEST ONLY: hold GRO packets for this many microseconds between polls */
++static struct mt76x02_dev *mt7630_gdev;
++static int mt7630_gro_us;
++
++static int mt7630_gro_set(const char *val, const struct kernel_param *kp)
++{
++	struct mt76x02_dev *dev = READ_ONCE(mt7630_gdev);
++	int i, ret = param_set_int(val, kp);
++
++	if (ret || !dev)
++		return ret;
++	if (mt7630_gro_us < 0 || mt7630_gro_us > 5000)
++		return -EINVAL;
++	mt76_for_each_q_rx(&dev->mt76, i)
++		WRITE_ONCE(dev->mt76.napi[i].gro_flush_timeout,
++			   (unsigned long)mt7630_gro_us * 1000);
++	return 0;
++}
++static const struct kernel_param_ops mt7630_gro_ops = {
++	.set = mt7630_gro_set, .get = param_get_int,
++};
++module_param_cb(mt7630_gro_us, &mt7630_gro_ops, &mt7630_gro_us, 0600);
 +
 +static void mt7630_run_cal(struct mt76x02_dev *dev)
 +{
@@ -59,3 +128,11 @@
  	mt76x0_phy_update_channel_gain(dev);
  	if (mt76x0_tssi_enabled(dev))
  		mt76x0_phy_tssi_calibrate(dev);
+@@ -1239,6 +1309,7 @@
+ void mt76x0_phy_init(struct mt76x02_dev *dev)
+ {
+ 	INIT_DELAYED_WORK(&dev->cal_work, mt76x0_phy_calibration_work);
++	WRITE_ONCE(mt7630_gdev, dev);
+ 
+ 	mt76x0_phy_ant_select(dev);
+ 	mt76x0_phy_rf_init(dev);
