@@ -8,6 +8,7 @@
 
 #include <linux/kernel.h>
 #include <linux/etherdevice.h>
+#include <linux/pci.h>
 
 #include "mt76x0.h"
 #include "mcu.h"
@@ -423,6 +424,31 @@ mt76x0_phy_set_chan_bbp_params(struct mt76x02_dev *dev, u16 rf_bw_band)
 	}
 }
 
+static int mt7630_force_ant = -1;
+module_param(mt7630_force_ant, int, 0444);
+MODULE_PARM_DESC(mt7630_force_ant,
+		 "MT7630E antenna path: -1 = auto by board (default), 0 = EEPROM selection, 1 = force WLAN antenna");
+
+/* On the Foxconn MT7630E [105b:e074] the EEPROM based selection leaves WLAN
+ * on the wrong antenna path, which costs around 20 dB of signal.
+ */
+static bool mt76x0_phy_force_wl_ant(struct mt76x02_dev *dev)
+{
+	struct pci_dev *pdev;
+
+	if (!is_mt7630(dev) || !mt76_is_mmio(&dev->mt76) ||
+	    !dev_is_pci(dev->mt76.dev))
+		return false;
+
+	if (mt7630_force_ant >= 0)
+		return mt7630_force_ant;
+
+	pdev = to_pci_dev(dev->mt76.dev);
+
+	return pdev->subsystem_vendor == PCI_VENDOR_ID_FOXCONN &&
+	       pdev->subsystem_device == 0xe074;
+}
+
 static void mt76x0_phy_ant_select(struct mt76x02_dev *dev)
 {
 	u16 ee_ant = mt76x02_eeprom_get(dev, MT_EE_ANTENNA);
@@ -461,6 +487,12 @@ static void mt76x0_phy_ant_select(struct mt76x02_dev *dev)
 
 	if (is_mt7630(dev))
 		ee_ant |= BIT(14) | BIT(11);
+
+	if (mt76x0_phy_force_wl_ant(dev)) {
+		wlan &= ~MT_WLAN_FUN_CTRL_INV_ANT_SEL;
+		wlan |= MT_WLAN_FUN_CTRL_FRC_WL_ANT_SEL;
+		dev_info(dev->mt76.dev, "forcing WLAN antenna path\n");
+	}
 
 	mt76_wr(dev, MT_WLAN_FUN_CTRL, wlan);
 	mt76_rmw(dev, MT_CMB_CTRL, GENMASK(15, 0), ee_ant);
