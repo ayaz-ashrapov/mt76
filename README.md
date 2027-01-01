@@ -26,6 +26,11 @@ https://github.com/Lucid-Duck
 
 ## This fork: antenna fix for the Foxconn MT7630E
 
+> **Provided as is, written using AI.** The changes this fork adds to
+> morrownr/mt76 (driver fixes, test scripts and this section) were written using
+> AI coding tools. They were tested on one laptop only and come with no warranty
+> and no promise of support or updates. Use them at your own risk.
+
 Branch `n751jk/antenna-fix` fixes very weak WiFi signal on the Foxconn MT7630E
 card, PCI subsystem ID `105b:e074`. On this card the driver selected the wrong
 antenna path. Check whether you have it with:
