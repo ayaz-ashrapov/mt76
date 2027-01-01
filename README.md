@@ -24,6 +24,44 @@ https://github.com/Lucid-Duck
 
 **[Support volunteer driver development](https://ko-fi.com/usbwifi)** with ongoing patches and triage. Good work is taken to the Linux kernel for inclusion. This site accounts for a lot of the dramatic improvement of Linux USB WiFi drivers over the last few years. This site is run by volunteers, for free, and we're grateful for any support.
 
+## This fork: antenna fix for the Foxconn MT7630E
+
+Branch `n751jk/antenna-fix` fixes very weak WiFi signal on the Foxconn MT7630E
+card, PCI subsystem ID `105b:e074`. On this card the driver selected the wrong
+antenna path. Check whether you have it with:
+
+```sh
+lspci -nnk | grep -A3 -i mt7630
+```
+
+Measured on one ASUS N751JK laptop, 2.4 GHz, 20 MHz channel:
+
+| | Before | After |
+|---|---|---|
+| Signal | -81 dBm | about -59 dBm |
+| Download | 12 Mbps | 42-47 Mbps |
+
+Install this branch:
+
+```sh
+git clone -b n751jk/antenna-fix https://github.com/ayaz-ashrapov/mt76.git
+cd mt76
+sudo sh install-driver.sh
+```
+
+- The fix applies automatically to `105b:e074` only. The `mt7630_force_ant`
+  parameter of `mt76x0_common_git` overrides this: `0` uses the EEPROM
+  selection, `1` forces the WLAN antenna on any MT7630E.
+- The branch also stops receive polling before PCI cleanup, which fixes kernel
+  warnings when the driver is unloaded.
+- Suspend/resume and Bluetooth coexistence are untested.
+- Experiments and results are in [n751jk/speed-tests](n751jk/speed-tests/RESULTS.md).
+  The scripts there write hardware registers and are specific to that laptop.
+  Some need `ANTFIX_DIR` set to a local build directory.
+
+Everything below is the original README from
+[morrownr/mt76](https://github.com/morrownr/mt76).
+
 ## Quick Start
 
 ```sh
